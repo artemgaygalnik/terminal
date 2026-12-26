@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Terminal</title>
+<style>
+  :root {
+    --bg: #0a0e14; --bar: #11161f; --border: #1e2633;
+    --text: #e6edf3; --muted: #7d8590; --accent: #38bdf8;
+    --kw: #ff7b72; --str: #a5d6ff; --cmt: #8b949e; --num: #79c0ff;
+    --caret: #3fb950;
+  }
+  [data-theme="light"] {
+    --bg: #ffffff; --bar: #f1f5f9; --border: #cbd5e1;
+    --text: #0f172a; --muted: #64748b; --accent: #0284c7;
+    --kw: #cf222e; --str: #0a3069; --cmt: #6e7781; --num: #0550ae;
+    --caret: #0284c7;
+  }
+  [data-theme="matrix"] {
+    --bg: #020a02; --bar: #051405; --border: #0f380f;
+    --text: #00ff41; --muted: #008f11; --accent: #00ff41;
+    --kw: #ccff00; --str: #80ff9f; --cmt: #006600; --num: #00e5ff;
+    --caret: #00ff41;
+  }
+  * { box-sizing: border-box; }
+  body, html {
+    margin: 0; padding: 0; height: 100%; background: var(--bg); color: var(--text);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .toolbar {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    background: var(--bar); border-bottom: 1px solid var(--border);
+    padding: 8px 14px; gap: 8px; z-index: 10;
+  }
+  .group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .prompt { color: var(--caret); font-weight: 700; margin-right: 4px; user-select: none; }
+  select, input, button {
+    background: var(--bg); color: var(--text); border: 1px solid var(--border);
+    padding: 5px 10px; border-radius: 5px; font-family: inherit; font-size: 0.85rem;
+  }
+  select:focus, input:focus { outline: none; border-color: var(--accent); }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--accent); color: var(--accent); }
+  button.primary { background: var(--accent); color: var(--bg); font-weight: 700; border: none; }
+  .editor-wrap { position: relative; flex: 1; width: 100%; overflow: hidden; }
+  #codeInput, #codeHighlight {
+    position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+    margin: 0; padding: 16px; border: none; outline: none; resize: none;
+    font-family: inherit; font-size: 15px; line-height: 1.6; tab-size: 4;
+    white-space: pre; overflow: auto;
+  }
+  #codeInput { background: transparent; color: transparent; caret-color: var(--caret); z-index: 2; }
+  #codeHighlight { background: var(--bg); color: var(--text); z-index: 1; pointer-events: none; }
+  .hl-kw { color: var(--kw); font-weight: 600; }
+  .hl-str { color: var(--str); }
+  .hl-cmt { color: var(--cmt); font-style: italic; }
+  .hl-num { color: var(--num); }
+  .statusbar {
+    background: var(--bar); border-top: 1px solid var(--border);
+    padding: 4px 14px; font-size: 0.78rem; color: var(--muted);
+    display: flex; justify-content: space-between;
+  }
+  @media print {
+    .toolbar, .statusbar, #codeInput { display: none !important; }
+    body, html, .editor-wrap { height: auto; overflow: visible; background: #fff; color: #000; }
+    #codeHighlight { position: static; background: #fff; color: #000; white-space: pre-wrap; font-size: 12pt; }
+    .hl-kw { color: #b91c1c; } .hl-str { color: #047857; } .hl-cmt { color: #6b7280; } .hl-num { color: #1d4ed8; }
+  }
+</style>
+</head>
+<body>
+
+<div class="toolbar">
+  <div class="group">
+    <span class="prompt">user@dev:~$</span>
+    <select id="langSelect" onchange="loadPreset(this.value)">
+      <option value="python">Python</option>
+      <option value="javascript">JavaScript</option>
+      <option value="typescript">TypeScript</option>
+      <option value="go">Go</option>
+      <option value="rust">Rust</option>
+      <option value="cpp">C++</option>
+      <option value="clean">Пустой лист</option>
+    </select>
+    <input type="file" id="fileLoader" style="display: none;" onchange="openFile(this)">
+    <button onclick="document.getElementById('fileLoader').click()">📂 Открыть</button>
+    <button onclick="clearTerminal()">Очистить</button>
+    <select id="themeSelect" onchange="changeTheme(this.value)">
+      <option value="dark">🌑 Тёмная</option>
+      <option value="light">☀️ Светлая</option>
+      <option value="matrix">📟 Матрица</option>
+    </select>
+  </div>
+
+  <div class="group">
+    <input type="text" id="fileName" value="script" style="width: 110px;" placeholder="Имя файла">
+    <select id="extSelect" onchange="toggleCustomExt(this.value)">
+      <option value=".py">.py</option>
+      <option value=".js">.js</option>
+      <option value=".ts">.ts</option>
+      <option value=".go">.go</option>
+      <option value=".rs">.rs</option>
+      <option value=".cpp">.cpp</option>
+      <option value=".html">.html</option>
+      <option value=".txt">.txt</option>
+      <option value=".md">.md</option>
+      <option value=".json">.json</option>
+      <option value=".pdf">.pdf</option>
+      <option value="custom">Своё...</option>
+    </select>
+    <input type="text" id="customExt" value=".sql" style="width: 70px; display: none;" placeholder=".ext">
+    <button class="primary" onclick="saveFile()">💾 Сохранить</button>
+  </div>
+</div>
+
+<div class="editor-wrap">
+  <pre id="codeHighlight" aria-hidden="true"></pre>
+  <textarea id="codeInput" spellcheck="false" autofocus></textarea>
+</div>
+
+<div class="statusbar">
+  <span id="cursorStat">Строк: 1 | Символов: 0</span>
+  <span>Tab — отступ | Ctrl+O — открыть | Ctrl+S — сохранить</span>
+</div>
+
+<script>
+const PRESETS = {
+  clean: { ext: ".txt", code: "" },
+  python: {
+    ext: ".py",
+    code: '# Python script\nimport asyncio\n\nasync def main():\n    items = ["ai", "backend", "scripts"]\n    for idx, item in enumerate(items, 1):\n        print(f"{idx}. {item}")\n\nif __name__ == "__main__":\n    asyncio.run(main())'
+  },
+  javascript: {
+    ext: ".js",
+    code: '// JavaScript\nconst stack = ["HTML", "CSS", "JS"];\n\nconst run = async () => {\n    const upper = stack.map(s => s.toUpperCase());\n    console.log(upper.join(", "));\n};\n\nrun();'
+  },
+  typescript: {
+    ext: ".ts",
+    code: '// TypeScript\ninterface Task {\n    id: number;\n    title: string;\n    done: boolean;\n}\n\nconst task: Task = { id: 1, title: "Build", done: true };\nconsole.log(task);'
+  },
+  go: {
+    ext: ".go",
+    code: '// Go\npackage main\n\nimport "fmt"\n\nfunc main() {\n\tstatus := "OK"\n\tfmt.Println(status)\n}'
+  },
+  rust: {
+    ext: ".rs",
+    code: '// Rust\nfn main() {\n    let name = "Rust";\n    let mut count = 0;\n    count += 1;\n    println!("{} #{}", name, count);\n}'
+  },
+  cpp: {
+    ext: ".cpp",
+    code: '// C++\n#include <iostream>\n#include <string>\n\nint main() {\n    auto msg = std::string("C++ Ready");\n    std::cout << msg << "\\n";\n    return 0;\n}'
+  }
+};
+
+const input = document.getElementById("codeInput");
+const highlight = document.getElementById("codeHighlight");
+
+function changeTheme(theme) {
+  if (theme === "dark") document.documentElement.removeAttribute("data-theme");
+  else document.documentElement.setAttribute("data-theme", theme);
+}
+
+function toggleCustomExt(val) {
+  document.getElementById("customExt").style.display = (val === "custom") ? "inline-block" : "none";
+}
+
+function loadPreset(key) {
+  const data = PRESETS[key];
+  document.getElementById("extSelect").value = data.ext;
+  toggleCustomExt(data.ext);
+  input.value = data.code;
+  syncEditor();
+}
+
+async function openFile(fileInput) {
+  if (!fileInput.files.length) return;
+  const file = fileInput.files[0];
+  input.value = await file.text();
+  syncEditor();
+  const dotIdx = file.name.lastIndexOf(".");
+  if (dotIdx > 0) {
+    document.getElementById("fileName").value = file.name.substring(0, dotIdx);
+    const ext = file.name.substring(dotIdx).toLowerCase();
+    const extSelect = document.getElementById("extSelect");
+    const hasOption = Array.from(extSelect.options).some(o => o.value === ext);
+    if (hasOption) {
+      extSelect.value = ext;
+      toggleCustomExt(ext);
+    } else {
+      extSelect.value = "custom";
+      toggleCustomExt("custom");
+      document.getElementById("customExt").value = ext;
+    }
+  } else {
+    document.getElementById("fileName").value = file.name;
+  }
+  fileInput.value = "";
+}
+
+function clearTerminal() {
+  input.value = "";
+  syncEditor();
+  input.focus();
+}
+
+function esc(s) {
+  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function highlightSyntax(raw) {
+  const tokenRegex = /(#.*$|\/\/.*$)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|\b(\d+(?:\.\d+)?)\b|\b(def|return|import|from|async|await|for|while|if|elif|else|try|except|class|const|let|var|function|interface|type|package|func|fn|mut|match|struct|void|auto|int|include|True|False|None|true|false|null)\b/gm;
+  let out = "";
+  let lastIdx = 0;
+  let m;
+  while ((m = tokenRegex.exec(raw)) !== null) {
+    out += esc(raw.slice(lastIdx, m.index));
+    if (m[1]) out += '<span class="hl-cmt">' + esc(m[1]) + '</span>';
+    else if (m[2]) out += '<span class="hl-str">' + esc(m[2]) + '</span>';
+    else if (m[3]) out += '<span class="hl-num">' + esc(m[3]) + '</span>';
+    else if (m[4]) out += '<span class="hl-kw">' + esc(m[4]) + '</span>';
+    lastIdx = tokenRegex.lastIndex;
+  }
+  out += esc(raw.slice(lastIdx));
+  if (raw.endsWith("\n")) out += " ";
+  return out;
+}
+
+function syncEditor() {
+  const val = input.value;
+  highlight.innerHTML = highlightSyntax(val);
+  const lines = val.split("\n").length;
+  document.getElementById("cursorStat").textContent = "Строк: " + lines + " | Символов: " + val.length;
+}
+
+input.addEventListener("scroll", function() {
+  highlight.scrollTop = input.scrollTop;
+  highlight.scrollLeft = input.scrollLeft;
+});
+
+input.addEventListener("input", syncEditor);
+
+input.addEventListener("keydown", function(e) {
+  if (e.key === "Tab") {
+    e.preventDefault();
+    const start = input.selectionStart;
+    const end = input.selectionEnd;
+    input.value = input.value.substring(0, start) + "    " + input.value.substring(end);
+    input.selectionStart = input.selectionEnd = start + 4;
+    syncEditor();
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+    e.preventDefault();
+    saveFile();
+  }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "o") {
+    e.preventDefault();
+    document.getElementById("fileLoader").click();
+  }
+});
+
+function saveFile() {
+  const name = document.getElementById("fileName").value.trim() || "document";
+  let ext = document.getElementById("extSelect").value;
+  if (ext === "custom") {
+    ext = document.getElementById("customExt").value.trim() || ".txt";
+    if (!ext.startsWith(".")) ext = "." + ext;
+  }
+  const content = input.value;
+  if (ext === ".pdf") {
+    const oldTitle = document.title;
+    document.title = name;
+    window.print();
+    document.title = oldTitle;
+    return;
+  }
+  const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name + ext;
+  a.click();
+}
+
+loadPreset("python");
+</script>
+</body>
+</html>
+
